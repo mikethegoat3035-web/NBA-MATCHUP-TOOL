@@ -1,0 +1,103 @@
+name: NBA daily pull
+
+# Save this file in the repo at: .github/workflows/nba_daily_pull.yml
+# Needs the repository secret PROXY_URL (your DataImpulse line, pasted as-is).
+# Runs every morning at 5:30 AM Central (11:30 UTC) and whenever you click "Run workflow".
+# Each run saves nba_cur_2026-27.zip to the repo's "data" branch.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 11 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nba-pull
+  cancel-in-progress: false
+
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install packages (direct, not through the proxy)
+        run: pip install -q pandas numpy requests nba_api
+
+      - name: Restore saved play-by-play from earlier runs
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            nba_cur_2026-27/onoff_cache
+            nba_cur_2026-27/pbp_wowy
+          key: nba-cache-${{ github.run_id }}
+          restore-keys: nba-cache-
+
+      - name: Set up the proxy from the PROXY_URL secret
+        env:
+          PROXY_RAW: ${{ secrets.PROXY_URL }}
+        run: |
+          P="$(echo "$PROXY_RAW" | tr -d '[:space:]')"
+          if [ -z "$P" ]; then echo "PROXY_URL secret is empty or missing"; exit 1; fi
+          if [[ "$P" == *"@"* ]]; then
+            URL="$P"; [[ "$URL" == http* ]] || URL="http://$URL"
+          else
+            IFS=':' read -r H PORT U PW <<< "${P#http://}"
+            URL="http://$U:$PW@$H:$PORT"
+          fi
+          echo "::add-mask::$URL"
+          echo "PROXY_FULL=$URL" >> "$GITHUB_ENV"
+
+      - name: Quick check - can we reach stats.nba.com through the proxy?
+        run: |
+          code=$(curl -s -o /dev/null -m 60 -w '%{http_code}' -x "$PROXY_FULL" \
+            'https://stats.nba.com/stats/leaguegamelog?Counter=10&Direction=DESC&LeagueID=00&PlayerOrTeam=P&Season=2026-27&SeasonType=Regular+Season&Sorter=DATE' \
+            -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' \
+            -H 'Referer: https://www.nba.com/' -H 'Origin: https://www.nba.com' -H 'Accept: application/json, text/plain, */*' \
+            -H 'x-nba-stats-origin: stats' -H 'x-nba-stats-token: true' || true)
+          echo "stats.nba.com through proxy -> HTTP $code (200 = works)"
+          if [ "$code" != "200" ]; then echo "Proxy check failed - stopping before the full pull."; exit 1; fi
+
+      - name: Run the pull (through the proxy)
+        run: |
+          export HTTPS_PROXY="$PROXY_FULL" HTTP_PROXY="$PROXY_FULL"
+          python -u nba_pull_2026-27.py 2026-27 --auto 2>&1 | tee pull_log.txt
+          test -f nba_cur_2026-27.zip
+
+      - name: Save play-by-play for tomorrow's run
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            nba_cur_2026-27/onoff_cache
+            nba_cur_2026-27/pbp_wowy
+          key: nba-cache-${{ github.run_id }}
+
+      - name: Publish the zip to the "data" branch
+        run: |
+          mkdir -p /tmp/pub && cp nba_cur_2026-27.zip pull_log.txt /tmp/pub/
+          date -u +"%Y-%m-%d %H:%M UTC" > /tmp/pub/pulled_at.txt
+          cd /tmp/pub
+          git init -q -b data
+          git config user.name "nba-pull-bot"
+          git config user.email "nba-pull-bot@users.noreply.github.com"
+          git add -A && git commit -q -m "Daily pull $(cat pulled_at.txt)"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data:data
+          echo "Published nba_cur_2026-27.zip to the data branch"
+
+      - name: Keep the files downloadable here too
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba_pull_output
+          path: |
+            nba_cur_2026-27.zip
+            pull_log.txt
+          retention-days: 7
