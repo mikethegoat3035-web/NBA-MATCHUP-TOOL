@@ -1,0 +1,40 @@
+name: NBA access test
+
+# Put this file in your repo at: .github/workflows/nba_access_test.yml
+# Then: GitHub repo -> Actions tab -> "NBA access test" -> Run workflow.
+# It only checks whether GitHub's servers can reach the NBA data sites. It changes nothing.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check stats.nba.com (game logs, tracking, lineups)
+        run: |
+          code=$(curl -s -o out.json -m 30 -w '%{http_code}' \
+            'https://stats.nba.com/stats/leaguegamelog?Counter=10&Direction=DESC&LeagueID=00&PlayerOrTeam=P&Season=2026-27&SeasonType=Regular+Season&Sorter=DATE' \
+            -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' \
+            -H 'Referer: https://www.nba.com/' -H 'Origin: https://www.nba.com' \
+            -H 'Accept: application/json, text/plain, */*' -H 'Accept-Language: en-US,en;q=0.9' \
+            -H 'x-nba-stats-origin: stats' -H 'x-nba-stats-token: true' || true)
+          echo "stats.nba.com -> HTTP $code (200 = works; 000/403 = blocked)"
+          head -c 300 out.json || true; echo
+      - name: Check cdn.nba.com (play-by-play)
+        run: |
+          code=$(curl -s -o pbp.json -m 30 -w '%{http_code}' \
+            'https://cdn.nba.com/static/json/liveData/playbyplay/playbyplay_0022600300.json' \
+            -H 'User-Agent: Mozilla/5.0' || true)
+          echo "cdn.nba.com -> HTTP $code (200 = works)"
+      - name: Check stats.nba.com with nba_api (what most pull scripts use)
+        run: |
+          pip install -q nba_api
+          python - <<'PY'
+          from nba_api.stats.endpoints import leaguegamelog
+          try:
+              df = leaguegamelog.LeagueGameLog(season='2026-27', timeout=30).get_data_frames()[0]
+              print('nba_api works: rows =', len(df), 'latest date =', df.GAME_DATE.max())
+          except Exception as e:
+              print('nba_api FAILED:', type(e).__name__, e)
+          PY
