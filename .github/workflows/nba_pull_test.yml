@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 env:
-  PULL_SCRIPT: pull.py
+  PULL_SCRIPT: nba_pull_2026-27.py
 
 jobs:
   pull:
