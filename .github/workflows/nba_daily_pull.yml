@@ -65,22 +65,29 @@ jobs:
           set +e
           echo "Proxy host:port being used -> ${PROXY_FULL##*@}"
           echo "--- Test 1: proxy on a plain site (country should be US) ---"
-          info=$(curl -sS -m 40 -x "$PROXY_FULL" https://ipinfo.io/json 2>&1); rc=$?
-          echo "exit=$rc"; echo "$info" | grep -E '"(ip|country|region|org)"' || echo "$info" | head -c 300
-          echo "--- Test 2: stats.nba.com through the proxy (up to 3 tries, new address each try) ---"
-          ok=0
-          for i in 1 2 3; do
-            out=$(curl -sS -o /dev/null -m 90 -x "$PROXY_FULL" -w '%{http_code} in %{time_total}s' \
-              'https://stats.nba.com/stats/leaguegamelog?Counter=10&Direction=DESC&LeagueID=00&PlayerOrTeam=P&Season=2026-27&SeasonType=Regular+Season&Sorter=DATE' \
-              -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' \
-              -H 'Referer: https://www.nba.com/' -H 'Origin: https://www.nba.com' -H 'Accept: application/json, text/plain, */*' \
-              -H 'Accept-Language: en-US,en;q=0.9' -H 'x-nba-stats-origin: stats' -H 'x-nba-stats-token: true' 2>&1); rc=$?
-            echo "try $i: exit=$rc  http=$out"
-            case "$out" in 200*) ok=1; break;; esac
-            sleep 5
-          done
-          if [ "$ok" != "1" ]; then echo "Proxy check failed - stopping before the full pull. Send a screenshot of this step."; exit 1; fi
-          echo "stats.nba.com works through the proxy."
+          curl -sS -m 40 -x "$PROXY_FULL" https://ipinfo.io/json | grep -E '"(country|region|org)"'
+          echo "--- Test 2: nba.com main site and the play-by-play site through the proxy ---"
+          curl -sS -o /dev/null -m 40 -x "$PROXY_FULL" -A 'Mozilla/5.0' -w 'www.nba.com -> %{http_code} in %{time_total}s\n' https://www.nba.com/
+          curl -sS -o /dev/null -m 40 -x "$PROXY_FULL" -A 'Mozilla/5.0' -w 'cdn.nba.com -> %{http_code} in %{time_total}s\n' https://cdn.nba.com/static/json/liveData/scoreboard/todaysScoreboard_00.json
+          echo "--- Test 3: your nba_api library through the proxy (what the pull uses) ---"
+          export HTTPS_PROXY="$PROXY_FULL" HTTP_PROXY="$PROXY_FULL"
+          python - <<'PY'
+          import time
+          from nba_api.stats.endpoints import leaguegamelog
+          ok = False
+          for i in range(1, 4):
+              t = time.time()
+              try:
+                  df = leaguegamelog.LeagueGameLog(season="2026-27", player_or_team_abbreviation="P", timeout=60).get_data_frames()[0]
+                  print(f"try {i}: WORKS - {len(df)} rows, latest {df.GAME_DATE.max()} ({time.time()-t:.1f}s)")
+                  ok = True
+                  break
+              except Exception as e:
+                  print(f"try {i}: failed after {time.time()-t:.1f}s - {type(e).__name__}: {str(e)[:160]}")
+          open("proxy_ok.txt", "w").write("1" if ok else "0")
+          PY
+          if [ "$(cat proxy_ok.txt)" != "1" ]; then echo "nba_api could not reach stats.nba.com through the proxy. Send a screenshot of this step."; exit 1; fi
+          echo "stats.nba.com works through the proxy - starting the full pull."
 
       - name: Run the pull (through the proxy)
         run: |
