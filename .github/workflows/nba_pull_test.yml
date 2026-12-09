@@ -33,7 +33,7 @@ jobs:
         run: |
           mkdir -p output
           cd output
-          python "../$PULL_SCRIPT" 2>&1 | tee ../pull_log.txt
+          python -u "../$PULL_SCRIPT" 2>&1 | tee ../pull_log.txt
         continue-on-error: true
 
       - name: Show what it made
