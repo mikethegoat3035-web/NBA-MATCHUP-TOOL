@@ -1,0 +1,53 @@
+name: NBA pull test
+
+# 1) Upload your pull script to the repo's main folder (top level).
+# 2) If its name is not pull.py, change PULL_SCRIPT below to the exact file name.
+# 3) Save this file in the repo at: .github/workflows/nba_pull_test.yml
+# 4) Repo -> Actions tab -> "NBA pull test" -> Run workflow.
+# When it finishes, open the run: the log shows how far the pull got, and if it made the data,
+# it's attached at the bottom of the run page under "Artifacts" (nba_pull_output).
+
+on:
+  workflow_dispatch:
+
+env:
+  PULL_SCRIPT: pull.py
+
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install packages
+        run: |
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install pandas numpy requests nba_api scipy
+
+      - name: Run the pull
+        run: |
+          mkdir -p output
+          cd output
+          python "../$PULL_SCRIPT" 2>&1 | tee ../pull_log.txt
+        continue-on-error: true
+
+      - name: Show what it made
+        run: |
+          echo "---- files created ----"
+          find output -maxdepth 2 | head -100
+          echo "---- last 40 lines of the pull log ----"
+          tail -40 pull_log.txt || true
+
+      - name: Save the output so it can be downloaded
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba_pull_output
+          path: |
+            output
+            pull_log.txt
+          retention-days: 7
