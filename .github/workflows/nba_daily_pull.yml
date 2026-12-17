@@ -2,13 +2,16 @@ name: NBA daily pull
 
 # Save this file in the repo at: .github/workflows/nba_daily_pull.yml
 # Needs the repository secret PROXY_URL (your DataImpulse line, pasted as-is).
-# Runs every morning at 5:30 AM Central (11:30 UTC) and whenever you click "Run workflow".
+# Runs every morning at 5:30 AM Central (11:30 UTC), with a backup run at 7:30 AM Central (13:30 UTC),
+# and whenever you click "Run workflow". Each run checks that every game from last night is final and in the
+# data; if one is missing (late West Coast games), it waits 30 minutes and pulls again (up to 3 tries).
 # Each run saves nba_cur_2026-27.zip to the repo's "data" branch.
 
 on:
   workflow_dispatch:
   schedule:
     - cron: "30 11 * * *"
+    - cron: "30 13 * * *"
 
 permissions:
   contents: write
@@ -20,7 +23,7 @@ concurrency:
 jobs:
   pull:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
 
@@ -89,11 +92,30 @@ jobs:
           if [ "$(cat proxy_ok.txt)" != "1" ]; then echo "nba_api could not reach stats.nba.com through the proxy. Send a screenshot of this step."; exit 1; fi
           echo "stats.nba.com works through the proxy - starting the full pull."
 
-      - name: Run the pull (through the proxy)
+      - name: Run the pull (through the proxy), re-pulling if last night's games aren't all in yet
         run: |
           export HTTPS_PROXY="$PROXY_FULL" HTTP_PROXY="$PROXY_FULL"
-          python -u nba_pull_2026-27.py 2026-27 --auto 2>&1 | tee pull_log.txt
-          test -f nba_cur_2026-27.zip
+          for TRY in 1 2 3; do
+            echo "=== Pull try $TRY ==="
+            python -u nba_pull_2026-27.py 2026-27 --auto 2>&1 | tee -a pull_log.txt
+            test -f nba_cur_2026-27.zip
+            python - <<'PY'
+          import datetime as dt, zoneinfo, pandas as pd, sys
+          from nba_api.stats.endpoints import scoreboardv2
+          et = dt.datetime.now(zoneinfo.ZoneInfo("America/New_York"))
+          yday = (et - dt.timedelta(days=1)).strftime("%Y-%m-%d")
+          sb = scoreboardv2.ScoreboardV2(game_date=yday, timeout=60).get_data_frames()[0]
+          want = set(sb.GAME_ID.astype(str).str.zfill(10))
+          logs = pd.read_csv("nba_cur_2026-27/player_game_logs.csv", dtype={"GAME_ID": str})
+          have = set(logs.GAME_ID.astype(str).str.zfill(10))
+          missing = sorted(want - have)
+          print(f"Games on {yday}: {len(want)} | in data: {len(want) - len(missing)} | missing: {missing}")
+          open("complete.txt", "w").write("1" if not missing else "0")
+          PY
+            if [ "$(cat complete.txt)" = "1" ]; then echo "All of last night's games are in."; break; fi
+            if [ "$TRY" = "3" ]; then echo "Still missing games after 3 tries - publishing what we have."; break; fi
+            echo "Some games not in yet - waiting 30 minutes before pulling again."; sleep 1800
+          done
 
       - name: Save play-by-play for tomorrow's run
         if: always() && hashFiles('nba_cur_2026-27/onoff_cache/*.json') != ''
