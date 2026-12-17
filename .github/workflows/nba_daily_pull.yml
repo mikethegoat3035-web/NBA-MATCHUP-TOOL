@@ -5,7 +5,8 @@ name: NBA daily pull
 # Runs every morning at 5:30 AM Central (11:30 UTC), with a backup run at 7:30 AM Central (13:30 UTC),
 # and whenever you click "Run workflow". Each run checks that every game from last night is final and in the
 # data; if one is missing (late West Coast games), it waits 30 minutes and pulls again (up to 3 tries).
-# Each run saves nba_cur_2026-27.zip to the repo's "data" branch.
+# The zip is saved to the repo's "data" branch after EVERY try (games_status.txt says whether all games were in),
+# so a slow or broken game check can never hold the data back.
 
 on:
   workflow_dispatch:
@@ -23,7 +24,7 @@ concurrency:
 jobs:
   pull:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@v4
 
@@ -92,30 +93,50 @@ jobs:
           if [ "$(cat proxy_ok.txt)" != "1" ]; then echo "nba_api could not reach stats.nba.com through the proxy. Send a screenshot of this step."; exit 1; fi
           echo "stats.nba.com works through the proxy - starting the full pull."
 
-      - name: Run the pull (through the proxy), re-pulling if last night's games aren't all in yet
+      - name: Run the pull (through the proxy) - saves the zip after EVERY try, re-pulls if last night's games aren't all in
         run: |
+          set +e
           export HTTPS_PROXY="$PROXY_FULL" HTTP_PROXY="$PROXY_FULL"
+          publish () {
+            rm -rf /tmp/pub && mkdir -p /tmp/pub && cp nba_cur_2026-27.zip pull_log.txt /tmp/pub/ || return 1
+            date -u +"%Y-%m-%d %H:%M UTC" > /tmp/pub/pulled_at.txt
+            echo "$1" > /tmp/pub/games_status.txt
+            ( cd /tmp/pub && git init -q -b data && git config user.name "nba-pull-bot" \
+              && git config user.email "nba-pull-bot@users.noreply.github.com" \
+              && git add -A && git commit -q -m "Daily pull $(cat pulled_at.txt)" \
+              && git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data:data ) \
+              && echo "Published nba_cur_2026-27.zip to the data branch ($1)"
+          }
           for TRY in 1 2 3; do
             echo "=== Pull try $TRY ==="
             python -u nba_pull_2026-27.py 2026-27 --auto 2>&1 | tee -a pull_log.txt
-            test -f nba_cur_2026-27.zip
-            python - <<'PY'
-          import datetime as dt, zoneinfo, pandas as pd, sys
-          from nba_api.stats.endpoints import scoreboardv2
-          et = dt.datetime.now(zoneinfo.ZoneInfo("America/New_York"))
-          yday = (et - dt.timedelta(days=1)).strftime("%Y-%m-%d")
-          sb = scoreboardv2.ScoreboardV2(game_date=yday, timeout=60).get_data_frames()[0]
-          want = set(sb.GAME_ID.astype(str).str.zfill(10))
-          logs = pd.read_csv("nba_cur_2026-27/player_game_logs.csv", dtype={"GAME_ID": str})
-          have = set(logs.GAME_ID.astype(str).str.zfill(10))
-          missing = sorted(want - have)
-          print(f"Games on {yday}: {len(want)} | in data: {len(want) - len(missing)} | missing: {missing}")
-          open("complete.txt", "w").write("1" if not missing else "0")
+            if [ ! -f nba_cur_2026-27.zip ]; then echo "No zip made on try $TRY"; sleep 600; continue; fi
+            echo "unknown" > complete.txt
+            timeout 180 python - <<'PY'
+          import datetime as dt, zoneinfo, pandas as pd
+          try:
+              from nba_api.stats.endpoints import scoreboardv3
+              et = dt.datetime.now(zoneinfo.ZoneInfo("America/New_York"))
+              yday = (et - dt.timedelta(days=1)).strftime("%Y-%m-%d")
+              d = scoreboardv3.ScoreboardV3(game_date=yday, timeout=60).get_dict()
+              want = {str(g["gameId"]).zfill(10) for g in d["scoreboard"]["games"]}
+              logs = pd.read_csv("nba_cur_2026-27/player_game_logs.csv", dtype={"GAME_ID": str})
+              have = set(logs.GAME_ID.astype(str).str.zfill(10))
+              missing = sorted(want - have)
+              print(f"Games on {yday}: {len(want)} | in data: {len(want) - len(missing)} | missing: {missing}")
+              open("complete.txt", "w").write("1" if want and not missing else "0")
+          except Exception as e:
+              print(f"Game check could not run ({type(e).__name__}: {str(e)[:120]}) - publishing anyway")
+              open("complete.txt", "w").write("unknown")
           PY
-            if [ "$(cat complete.txt)" = "1" ]; then echo "All of last night's games are in."; break; fi
-            if [ "$TRY" = "3" ]; then echo "Still missing games after 3 tries - publishing what we have."; break; fi
+            C="$(cat complete.txt)"
+            if [ "$C" = "1" ]; then publish "all games in"; break; fi
+            if [ "$C" = "unknown" ]; then publish "game check failed - not verified"; break; fi
+            publish "some games missing (try $TRY)"
+            if [ "$TRY" = "3" ]; then echo "Still missing games after 3 tries - kept what we have."; break; fi
             echo "Some games not in yet - waiting 30 minutes before pulling again."; sleep 1800
           done
+          test -f nba_cur_2026-27.zip
 
       - name: Save play-by-play for tomorrow's run
         if: always() && hashFiles('nba_cur_2026-27/onoff_cache/*.json') != ''
@@ -125,18 +146,6 @@ jobs:
             nba_cur_2026-27/onoff_cache
             nba_cur_2026-27/pbp_wowy
           key: nba-cache-${{ github.run_id }}
-
-      - name: Publish the zip to the "data" branch
-        run: |
-          mkdir -p /tmp/pub && cp nba_cur_2026-27.zip pull_log.txt /tmp/pub/
-          date -u +"%Y-%m-%d %H:%M UTC" > /tmp/pub/pulled_at.txt
-          cd /tmp/pub
-          git init -q -b data
-          git config user.name "nba-pull-bot"
-          git config user.email "nba-pull-bot@users.noreply.github.com"
-          git add -A && git commit -q -m "Daily pull $(cat pulled_at.txt)"
-          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data:data
-          echo "Published nba_cur_2026-27.zip to the data branch"
 
       - name: Keep the files downloadable here too
         if: always()
