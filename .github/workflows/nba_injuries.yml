@@ -1,0 +1,56 @@
+name: NBA injury report
+
+# Save this file in the repo at: .github/workflows/nba_injuries.yml  (and injury_pull.py in the repo's top folder)
+# Every 30 minutes from 9 AM to 11:30 PM Central it grabs the newest official NBA injury report + today's games
+# and saves injuries.csv / today_games.csv to a separate "injuries" branch (the daily pull rewrites the "data"
+# branch, so injuries live on their own branch and are never wiped). Click "Run workflow" to update it right now.
+# Tries a direct connection first, then your PROXY_URL secret if NBA's site blocks GitHub.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/30 15-23 * * *"
+    - cron: "*/30 0-5 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nba-injuries
+  cancel-in-progress: true
+
+jobs:
+  injuries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q requests pdfplumber
+      - name: Pull the injury report (direct first, proxy if needed)
+        env:
+          PROXY_RAW: ${{ secrets.PROXY_URL }}
+        run: |
+          set +e
+          mkdir -p out && cd out
+          python -u ../injury_pull.py
+          if [ ! -f injuries.csv ] && [ -n "$PROXY_RAW" ]; then
+            P="$(echo "$PROXY_RAW" | tr -d '[:space:]')"
+            if [[ "$P" == *"@"* ]]; then URL="$P"; [[ "$URL" == http* ]] || URL="http://$URL"
+            else IFS=':' read -r H PORT U PW <<< "${P#http://}"; URL="http://$U:$PW@$H:$PORT"; fi
+            CREDS="${URL#http://}"; CREDS="${CREDS%@*}"; HP="${URL##*@}"; U="${CREDS%%:*}"; PW="${CREDS#*:}"
+            case "$U" in *__cr.*) ;; *) U="${U}__cr.us";; esac
+            URL="http://$U:$PW@$HP"; echo "::add-mask::$URL"
+            echo "Direct failed - trying through the proxy"
+            HTTPS_PROXY="$URL" HTTP_PROXY="$URL" python -u ../injury_pull.py
+          fi
+          test -f injuries.csv || test -f today_games.csv
+      - name: Save to the injuries branch
+        run: |
+          cd out
+          git init -q -b injuries && git config user.name "nba-injury-bot" && git config user.email "nba-injury-bot@users.noreply.github.com"
+          git add -A && git commit -q -m "Injury report $(date -u +'%Y-%m-%d %H:%M UTC')"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" injuries:injuries
+          cat injuries_meta.txt 2>/dev/null || true
