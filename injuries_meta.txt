@@ -1,0 +1,4 @@
+report: https://ak-static.cms.nba.com/referee/injury/Injury-Report_2027-01-02_06_30AM.pdf
+ran: 2027-01-02 06:40 ET
+players: 86
+games today: 0
