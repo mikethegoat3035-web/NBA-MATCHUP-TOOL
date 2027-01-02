@@ -1,0 +1,117 @@
+Pulling 2026-27 Regular Season...
+Play types (players offense, teams defense):
+  ok   player_off_isolation: 150 rows
+  ok   team_def_isolation: 30 rows
+  ok   player_off_pnr_ball_handler: 221 rows
+  ok   team_def_pnr_ball_handler: 30 rows
+  ok   player_off_pnr_roll_man: 164 rows
+  ok   team_def_pnr_roll_man: 30 rows
+  ok   player_off_post_up: 84 rows
+  ok   team_def_post_up: 30 rows
+  ok   player_off_spot_up: 334 rows
+  ok   team_def_spot_up: 30 rows
+Player general:
+  ok   player_base: 509 rows
+  ok   player_advanced: 509 rows
+Player tracking:
+  ok   player_track_catch_shoot: 509 rows
+  ok   player_track_pull_up: 509 rows
+  ok   player_track_passing: 509 rows
+  ok   player_track_rebounding: 495 rows
+  ok   player_track_drives: 509 rows
+  ok   player_track_touches: 509 rows
+Shot zones (restricted area, paint, mid-range, corner 3, above-break 3):
+  ok   player_shot_zones: 509 rows
+  ok   team_def_shot_zones: 30 rows
+Game logs (minutes trend, game-to-game spread, blowout minutes):
+  ok   player_game_logs: 11266 rows
+1st-quarter game logs (1Q props):
+  ok   player_game_logs_q1: 9499 rows
+1st-half game logs (1H props):
+  ok   player_game_logs_h1: 10181 rows
+Defense by shot type (catch-and-shoot, pull-ups, under 10 ft: frequency, 2s/3s, FG% allowed):
+  ok   team_def_shot_types: 60 rows
+Lineups (2-man combos, advanced: usage, pace, ratings with each pair on court):
+  ok   lineups_2man: 2000 rows
+Team on/off by player (30 teams, about 1 minute):
+  ok   team_player_onoff: 1089 rows
+Defense by shot type (what each team allows: catch-and-shoot, pull-ups, close shots):
+  ok   team_opp_shots_catch_shoot: 30 rows
+  ok   team_opp_shots_pullup: 30 rows
+  ok   team_opp_shots_under10ft: 30 rows
+Players by shot type (each player's catch-and-shoot, pull-up and under-10-feet shots):
+  ok   player_shots_catch_shoot: 477 rows
+  ok   player_shots_pullup: 428 rows
+  ok   player_shots_under10ft: 490 rows
+Hustle (deflections, contested shots - steals/blocks props):
+  ok   player_hustle: 502 rows
+PBP Stats WOWY (each player's stats with his team's top-usage teammates on/off, about 3-5 minutes):
+    ATL ...  (0 saved so far)
+    BKN ...  (7 saved so far)
+    BOS ...  (14 saved so far)
+    CHA ...  (24 saved so far)
+    CHI ...  (34 saved so far)
+    CLE ...  (44 saved so far)
+    DAL ...  (54 saved so far)
+    DEN ...  (64 saved so far)
+    DET ...  (74 saved so far)
+    GSW ...  (84 saved so far)
+    HOU ...  (94 saved so far)
+    IND ...  (104 saved so far)
+    LAC ...  (114 saved so far)
+    LAL ...  (124 saved so far)
+    MEM ...  (134 saved so far)
+    MIA ...  (144 saved so far)
+    MIL ...  (154 saved so far)
+    MIN ...  (164 saved so far)
+    NOP ...  (173 saved so far)
+    NYK ...  (183 saved so far)
+    OKC ...  (193 saved so far)
+    ORL ...  (203 saved so far)
+    PHI ...  (213 saved so far)
+    PHX ...  (223 saved so far)
+    POR ...  (233 saved so far)
+    SAC ...  (243 saved so far)
+    SAS ...  (253 saved so far)
+    TOR ...  (263 saved so far)
+    UTA ...  (273 saved so far)
+    WAS ...  (283 saved so far)
+  ok   pbp_wowy: 293 files
+  ok   starting-five usage: 30 teams
+Team context:
+  ok   team_advanced: 30 rows
+  ok   team_opponent: 30 rows
+  ok   team_four_factors: 30 rows
+Positions + rosters:
+  ok   player_positions: 534 rows
+  ok   player_positions_current: 0 rows
+Schedule (back-to-backs):
+  retry schedule (IndexError)
+  FAIL schedule: list index out of range
+Who guards whom (defender matchups, by defending team):
+  ok   defender_matchups: 77864 rows
+Shot quality (how tightly shots are contested: players and defenses):
+  ok   player_shots_def_very_tight: 468 rows
+  ok   team_opp_shots_def_very_tight: 30 rows
+  ok   player_shots_def_tight: 487 rows
+  ok   team_opp_shots_def_tight: 30 rows
+  ok   player_shots_def_open: 485 rows
+  ok   team_opp_shots_def_open: 30 rows
+  ok   player_shots_def_wide_open: 476 rows
+  ok   team_opp_shots_def_wide_open: 30 rows
+This season's on/off from play-by-play (first run takes a while; later runs only add new games):
+  ok   assist zones: 461 players | defense with/without each player: 477
+  ok   onoff_pbp: 7033 player-teammate pairs from 511 games
+
+Done: 52 tables saved, 9 failed.
+Failed (send these lines to Claude):
+  team_def_shot_types Pull Ups: 'resultSet'
+  pbp_wowy ATL RayJ Dennis on: HTTPSConnectionPool(host='api.pbpstats.com', port=443): Read timed out. (read timeout=20)
+  pbp_wowy ATL Jock Landale on: HTTPSConnectionPool(host='api.pbpstats.com', port=443): Read timed out. (read timeout=20)
+  pbp_wowy ATL Jock Landale off: HTTPSConnectionPool(host='api.pbpstats.com', port=443): Read timed out. (read timeout=20)
+  pbp_wowy BKN Mikel Brown Jr. off: HTTPSConnectionPool(host='api.pbpstats.com', port=443): Read timed out. (read timeout=20)
+  pbp_wowy BKN Egor Dëmin off: HTTPSConnectionPool(host='api.pbpstats.com', port=443): Read timed out. (read timeout=20)
+  pbp_wowy BKN Day'Ron Sharpe on: HTTPSConnectionPool(host='api.pbpstats.com', port=443): Read timed out. (read timeout=20)
+  pbp_wowy MIN Bones Hyland on: HTTPSConnectionPool(host='api.pbpstats.com', port=443): Read timed out. (read timeout=20)
+  schedule: list index out of range
+Upload this file to Claude: /home/runner/work/NBA-MATCHUP-TOOL/NBA-MATCHUP-TOOL/nba_cur_2026-27.zip
